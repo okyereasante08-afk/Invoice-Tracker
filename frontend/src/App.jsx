@@ -93,6 +93,7 @@ export default function App() {
   const [slow, setSlow] = useState(false);
   const [introDone, setIntroDone] = useState(false); // True once the opening logo animation has played
   const working = useRef(false);
+  const details = useRef(null); // The "Selected invoice" panel
 
   const visibleInvoices = useMemo(() => invoices.filter(item =>
     FILTERS[filter](item) && `${item.client_name} ${item.number}`.toLowerCase().includes(search.trim().toLowerCase())
@@ -132,6 +133,13 @@ export default function App() {
 
   useEffect(() => { load(); }, []);
 
+  // Good news goes away by itself. An error stays until it is closed or the next action starts.
+  useEffect(() => {
+    if (!notice || notice.error || outbox) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice, outbox]);
+
   // Runs one action at a time and shows its result or its error.
   async function run(name, action) {
     if (working.current) return;
@@ -165,9 +173,17 @@ export default function App() {
     await api.editDraft(draft.id, { ...email, recipient_email: email.recipient_email.trim() });
   }
 
-  const chooseInvoice = invoice => invoice.id !== selected.id && run("open", async () => {
+  // Below the xl layout the details sit under the list, so bring them into view.
+  function showDetails() {
+    if (window.matchMedia("(min-width: 1280px)").matches) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    details.current?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+  }
+
+  const chooseInvoice = invoice => invoice.id === selected.id ? showDetails() : run("open", async () => {
     await saveEdits();
     show(await api.invoice(invoice.id));
+    showDetails();
   });
 
   const analyseReply = () => run("analyse", async () => {
@@ -299,7 +315,7 @@ export default function App() {
             </div></section>
 
             <section className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-              <div className="panel col-span-2 p-5 sm:col-span-3">
+              <div ref={details} className="panel col-span-2 scroll-mt-4 p-5 sm:col-span-3">
                 <div className="flex flex-wrap items-center justify-between gap-2"><div><div className="text-xs uppercase tracking-widest muted">Selected invoice</div><h2 className="mt-1 text-xl font-bold">{selected.client_name}</h2><div className="text-sm muted">{selected.number} · {money(selected.amount)}</div></div><div className="flex items-center gap-2"><span className={`rounded-full bg-slate-500/10 px-3 py-1 text-xs ${statusOf(selected).color}`}>{statusOf(selected).label}</span>{!paid && <button className="btn btn-secondary text-xs" disabled={Boolean(busy)} onClick={markPaid}>Mark as paid</button>}</div></div>
                 <label htmlFor="reply" className="mt-5 mb-2 block text-sm font-semibold">Client reply</label>
                 <textarea id="reply" className="field min-h-24 resize-y" value={reply} disabled={paid || Boolean(busy)} onChange={e => setReply(e.target.value)} placeholder={paid ? "This invoice is paid." : "Paste the client's reply here..."} />
@@ -332,12 +348,14 @@ export default function App() {
                 <textarea id="message" className="field min-h-72 resize-y" value={email.body} disabled={Boolean(busy)} onChange={e => setEmail({ ...email, body: e.target.value })} placeholder="Your reminder message..." />
                 <div className="mt-4 flex flex-wrap gap-2"><button className="btn btn-primary" disabled={Boolean(busy)} onClick={reviewEmail}>Send email</button><button className="btn btn-secondary" disabled={Boolean(busy) || !edited} onClick={saveDraft}>Save changes</button></div>
               </> : <p className="mt-3 text-sm muted">{paid ? "This invoice is paid, so there is nothing to send." : "No draft yet. Analyse a client reply or write a reminder to create one."}</p>}
-              {notice && <div className={`mt-4 rounded-lg border p-3 text-sm ${notice.error ? "border-red-500/40 bg-red-500/10 text-red-200" : "border-amber-500/30 bg-amber-500/10 text-amber-200"}`} role="status">{notice.text}</div>}
             </section>
 
             <section className="panel p-5"><h2 className="text-lg font-bold">Follow-up history</h2><div className="mt-3 space-y-3">{selected.history.length ? selected.history.map(entry => <div key={entry.id} className="border-l-2 border-slate-600 pl-3 text-sm"><div>{entry.title} <span className="text-xs muted">· {new Date(entry.created_at).toLocaleString()}</span></div>{entry.detail && <div className="mt-1 text-xs muted">{entry.detail}</div>}</div>) : <p className="text-sm muted">No follow-ups recorded for this invoice yet.</p>}</div></section>
           </div>
           <footer className="mt-8 flex flex-col items-center gap-2 text-center text-xs muted"><div className="flex items-center gap-2 text-slate-100"><img src={logo} alt="" className="h-8 w-8" /><span className="brand text-base">Ledgerly</span></div>Ledgerly demo · No real emails are sent.</footer>
+          <div className="pointer-events-none fixed inset-x-4 bottom-4 z-10 flex justify-center" role="status">
+            {notice && <div className={`pointer-events-auto flex max-w-xl items-start gap-3 rounded-lg border bg-[#121d2e] p-3 text-sm shadow-xl ${notice.error ? "border-red-500/60 text-red-200" : "border-amber-500/50 text-amber-200"}`}><span>{notice.text}</span><button aria-label="Close message" className="px-1 font-bold" onClick={() => setNotice(null)}>×</button></div>}
+          </div>
           {outbox && <SendDialog {...outbox} busy={Boolean(busy)} onSend={sendEmail} onClose={() => setOutbox(null)} />}
         </main>
       </div>
